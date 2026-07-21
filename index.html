@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Pomodoro</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  .wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    height: 100%;
+    padding: 6px 10px;
+    flex-wrap: wrap;
+    overflow: hidden;
+  }
+  .time {
+    font-size: clamp(18px, 6vw, 28px);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: #2b2b2b;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+  .rounds {
+    font-size: 11px;
+    color: #9b9b9b;
+    margin-top: 2px;
+    white-space: nowrap;
+  }
+  .time-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .btns {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  button {
+    width: 28px;
+    height: 28px;
+    border: 1px solid #e3e3e1;
+    background: #fff;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    color: #4a4a4a;
+    transition: background 0.15s;
+    flex-shrink: 0;
+  }
+  button:hover { background: #f5f4f0; }
+  button:active { transform: scale(0.96); }
+  button.active { background: #eae7dd; border-color: #d8d5c9; color: #2b2b2b; }
+  svg { width: 14px; height: 14px; }
+  select {
+    height: 28px;
+    border: 1px solid #e3e3e1;
+    background: #fff;
+    border-radius: 6px;
+    color: #4a4a4a;
+    font-size: 12px;
+    padding: 0 4px;
+    cursor: pointer;
+    max-width: 92px;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .vol {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 1;
+    min-width: 0;
+  }
+  .vol svg { width: 14px; height: 14px; color: #9b9b9b; flex-shrink: 0; }
+  input[type="range"] {
+    width: clamp(36px, 10vw, 64px);
+    accent-color: #4a4a4a;
+    min-width: 0;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="time-block">
+    <div class="time" id="time">25:00</div>
+    <div class="rounds" id="rounds">0 rodadas</div>
+  </div>
+  <div class="btns">
+    <button id="toggle-btn" aria-label="iniciar/pausar" title="iniciar/pausar">
+      <svg id="toggle-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+    </button>
+    <button id="reset-btn" aria-label="reiniciar" title="reiniciar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+    </button>
+    <button id="noise-btn" aria-label="ruído marrom" title="ruído marrom">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12c1.5-4 3-4 4.5 0s3 4 4.5 0 3-4 4.5 0 3 4 4.5 0"></path></svg>
+    </button>
+  </div>
+  <select id="noise-type" aria-label="tipo de ruído marrom" title="tipo de ruído marrom">
+    <option value="classico">clássico</option>
+    <option value="profundo">profundo</option>
+    <option value="suave">suave</option>
+  </select>
+  <div class="vol">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+    <input type="range" id="volume" min="0" max="100" step="1" value="25" aria-label="volume do ruído">
+  </div>
+</div>
+
+<script>
+const FOCUS_MIN = 25;
+const BREAK_MIN = 5;
+const LONG_BREAK_MIN = 15;
+const ROUNDS_BEFORE_LONG_BREAK = 4;
+
+let phase = 'foco';
+let secondsLeft = FOCUS_MIN * 60;
+let running = false;
+let completedRounds = 0;
+let timerId = null;
+
+const timeEl = document.getElementById('time');
+const roundsEl = document.getElementById('rounds');
+const toggleBtn = document.getElementById('toggle-btn');
+const toggleIcon = document.getElementById('toggle-icon');
+const resetBtn = document.getElementById('reset-btn');
+const noiseBtn = document.getElementById('noise-btn');
+const noiseTypeSelect = document.getElementById('noise-type');
+const volumeSlider = document.getElementById('volume');
+
+const PLAY_ICON = '<polygon points="5 3 19 12 5 21 5 3"></polygon>';
+const PAUSE_ICON = '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
+
+const NOISE_PROFILES = {
+  classico: { coeff: 0.02, gainComp: 3.5 },
+  profundo: { coeff: 0.006, gainComp: 7.5 },
+  suave: { coeff: 0.06, gainComp: 2.2 }
+};
+
+let audioCtx = null;
+let noiseNode = null;
+let noiseGain = null;
+let noiseOn = false;
+let currentVolume = 0.25;
+
+function getAudioCtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  return audioCtx;
+}
+
+function buildNoiseBuffer(ctx, profile) {
+  const bufferSize = 2 * ctx.sampleRate;
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let lastOut = 0;
+  for (let i = 0; i < bufferSize; i++) {
+    const white = Math.random() * 2 - 1;
+    lastOut = (lastOut + profile.coeff * white) / (1 + profile.coeff);
+    data[i] = Math.max(-1, Math.min(1, lastOut * profile.gainComp));
+  }
+  return buffer;
+}
+
+function startBrownNoise() {
+  const ctx = getAudioCtx();
+  const profile = NOISE_PROFILES[noiseTypeSelect.value] || NOISE_PROFILES.classico;
+  noiseNode = ctx.createBufferSource();
+  noiseNode.buffer = buildNoiseBuffer(ctx, profile);
+  noiseNode.loop = true;
+  noiseGain = ctx.createGain();
+  noiseGain.gain.value = currentVolume;
+  noiseNode.connect(noiseGain);
+  noiseGain.connect(ctx.destination);
+  noiseNode.start();
+}
+
+function stopBrownNoise() {
+  if (noiseNode) { noiseNode.stop(); noiseNode.disconnect(); noiseNode = null; }
+  if (noiseGain) { noiseGain.disconnect(); noiseGain = null; }
+}
+
+function restartNoiseIfPlaying() {
+  if (noiseOn) { stopBrownNoise(); startBrownNoise(); }
+}
+
+function toggleNoise() {
+  noiseOn = !noiseOn;
+  const ctx = getAudioCtx();
+  if (noiseOn) {
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(startBrownNoise);
+    } else {
+      startBrownNoise();
+    }
+  } else {
+    stopBrownNoise();
+  }
+  noiseBtn.classList.toggle('active', noiseOn);
+}
+
+function playAlarm() {
+  const ctx = getAudioCtx();
+  const now = ctx.currentTime;
+  for (let i = 0; i < 3; i++) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0, now + i * 0.35);
+    gain.gain.linearRampToValueAtTime(0.3, now + i * 0.35 + 0.02);
+    gain.gain.linearRampToValueAtTime(0, now + i * 0.35 + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + i * 0.35);
+    osc.stop(now + i * 0.35 + 0.3);
+  }
+}
+
+function format(s) {
+  const m = Math.floor(s / 60);
+  const sec = s % 60;
+  return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+}
+
+function render() {
+  timeEl.textContent = format(secondsLeft);
+  roundsEl.textContent = completedRounds + ' rodadas';
+  toggleIcon.innerHTML = running ? PAUSE_ICON : PLAY_ICON;
+}
+
+function nextPhase() {
+  if (phase === 'foco') {
+    completedRounds++;
+    if (completedRounds % ROUNDS_BEFORE_LONG_BREAK === 0) {
+      phase = 'pausa-longa';
+      secondsLeft = LONG_BREAK_MIN * 60;
+    } else {
+      phase = 'pausa';
+      secondsLeft = BREAK_MIN * 60;
+    }
+  } else {
+    phase = 'foco';
+    secondsLeft = FOCUS_MIN * 60;
+  }
+  playAlarm();
+  render();
+}
+
+function tick() {
+  secondsLeft--;
+  if (secondsLeft < 0) { nextPhase(); return; }
+  render();
+}
+
+function start() {
+  if (running) return;
+  running = true;
+  timerId = setInterval(tick, 1000);
+  render();
+}
+
+function pause() {
+  running = false;
+  clearInterval(timerId);
+  render();
+}
+
+toggleBtn.addEventListener('click', () => { running ? pause() : start(); });
+
+noiseBtn.addEventListener('click', toggleNoise);
+
+noiseTypeSelect.addEventListener('change', restartNoiseIfPlaying);
+
+volumeSlider.addEventListener('input', () => {
+  currentVolume = Number(volumeSlider.value) / 100;
+  if (noiseGain) noiseGain.gain.value = currentVolume;
+});
+
+resetBtn.addEventListener('click', () => {
+  pause();
+  phase = 'foco';
+  secondsLeft = FOCUS_MIN * 60;
+  completedRounds = 0;
+  render();
+});
+
+render();
+</script>
+</body>
+</html>
